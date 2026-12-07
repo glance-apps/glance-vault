@@ -758,7 +758,7 @@ token and are account scoped like the intents endpoints.
 characters. Records not rewritten for 30 days (the intents retention) are not
 listed and are pruned on the app's next write; a client rewrites its record at
 least daily while it receives. A new device past 64 live records for one app
-gets `429` with `"quota":"capability-devices"`. A write consumes no seq and
+gets `429` with the shared quota body (`"error":"quota exceeded"`, `"quota":"capability-devices"`). A write consumes no seq and
 sends no real-time nudge.
 
 ```
