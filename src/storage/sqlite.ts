@@ -524,6 +524,56 @@ export class SqliteStore implements Store {
     });
   }
 
+  // Last-write-wins capability record (glance-apps/glance-intents#24). The
+  // stale prune, the cap check and the upsert share one transaction so two
+  // new devices racing at the cap cannot both get in. No nextSeq: a record is
+  // bookkeeping, not content, and must not move the account's seq line.
+  private putCapabilityRecord(
+    accountId: string,
+    app: string,
+    deviceId: string,
+    record: string,
+    opts: { staleBefore: string; maxPerApp: number },
+  ): { serverMtime: string } | "limit" {
+    return this.transaction(() => {
+      this.db
+        .prepare(`DELETE FROM capability_records WHERE account_id = ? AND app = ? AND server_mtime <= ?`)
+        .run(accountId, app, opts.staleBefore);
+      const existing = this.db
+        .prepare(`SELECT 1 FROM capability_records WHERE account_id = ? AND app = ? AND device_id = ?`)
+        .get(accountId, app, deviceId);
+      if (existing === undefined) {
+        const { n } = this.db
+          .prepare(`SELECT COUNT(*) AS n FROM capability_records WHERE account_id = ? AND app = ?`)
+          .get(accountId, app) as { n: number };
+        if (n >= opts.maxPerApp) {
+          return "limit" as const;
+        }
+      }
+      const serverMtime = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO capability_records (account_id, app, device_id, record, server_mtime)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (account_id, app, device_id)
+           DO UPDATE SET record = excluded.record, server_mtime = excluded.server_mtime`,
+        )
+        .run(accountId, app, deviceId, record, serverMtime);
+      return { serverMtime };
+    });
+  }
+
+  private listCapabilityRecords(accountId: string, app: string, staleBefore: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT record FROM capability_records
+         WHERE account_id = ? AND app = ? AND server_mtime > ?
+         ORDER BY device_id`,
+      )
+      .all(accountId, app, staleBefore) as { record: string }[];
+    return rows.map((r) => r.record);
+  }
+
   // Forward-only device cursor. The single upsert is atomic on its own: on
   // conflict, last_seen_seq becomes MAX(existing, supplied) so a stale or
   // out-of-order report can never move a cursor backward. last_active is always
@@ -1017,6 +1067,7 @@ export class SqliteStore implements Store {
       // blob_upload_parts go with their sessions (ON DELETE CASCADE).
       for (const table of [
         "intent_events",
+        "capability_records",
         "devices",
         "account_seq",
         "account_salts",
@@ -1139,6 +1190,7 @@ export class SqliteStore implements Store {
         `SELECT DISTINCT account_id FROM (
            SELECT account_id FROM sync_rows
            UNION SELECT account_id FROM intent_events
+           UNION SELECT account_id FROM capability_records
            UNION SELECT account_id FROM blobs
            UNION SELECT account_id FROM blob_upload_sessions
            UNION SELECT account_id FROM account_salts
@@ -1246,6 +1298,10 @@ export class SqliteStore implements Store {
       listIntents: (since, limit) => this.listIntents(accountId, since, limit),
       getSalt: () => this.getSalt(accountId),
       putSaltIfAbsent: (salt) => this.putSaltIfAbsent(accountId, salt),
+      putCapabilityRecord: (app, deviceId, record, opts) =>
+        this.putCapabilityRecord(accountId, app, deviceId, record, opts),
+      listCapabilityRecords: (app, staleBefore) =>
+        this.listCapabilityRecords(accountId, app, staleBefore),
       updateDeviceCursor: (deviceId, lastSeenSeq) =>
         this.updateDeviceCursor(accountId, deviceId, lastSeenSeq),
       getBlob: (blobHash) => this.getBlob(accountId, blobHash),

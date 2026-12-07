@@ -13,7 +13,9 @@ import type Database from "better-sqlite3";
 // phase — nothing reads or writes it yet; version 6 adds the nullable
 // device_credentials.revoked_at revocation flag (Phase 2.1) — NULL means
 // active, a timestamp means the credential no longer authenticates; version 7
-// adds the accounts registry that per-account enrollment keys resolve through.
+// adds the accounts registry that per-account enrollment keys resolve through;
+// version 8 adds capability_records, the protocol-feature announcements the
+// intents receivers make (glance-apps/glance-intents#24).
 //
 // envelope is an opaque BLOB. The server stores and returns these bytes intact
 // and never parses them.
@@ -276,6 +278,36 @@ const MIGRATIONS: Migration[] = [
       -- Lookup by presented key, and a guarantee that a key resolves to at
       -- most one account.
       CREATE UNIQUE INDEX idx_accounts_key_hash ON accounts (key_hash);
+    `,
+  },
+  {
+    version: 8,
+    sql: `
+      -- Intents capability records (glance-apps/glance-intents#24): each
+      -- receiving device of each app announces which protocol features it
+      -- accepts, so a sender only uses a new intent field once every receiver
+      -- can read it. One record per (account, app, device), LAST WRITE WINS.
+      --
+      -- record is OPAQUE, like an envelope: the client's JSON string, sealed
+      -- with the intents key when encryption is on. The server never parses
+      -- it. It consumes NO seq and nudges nobody: a record is bookkeeping, not
+      -- content another device must pull.
+      --
+      --   app          the receiving app's intents id ('app.dayglance'), not
+      --                the sync app name.
+      --   device_id    a random id the intents package generates for this
+      --                purpose only (not a credential or sync device id).
+      --   server_mtime ISO timestamp of the last write; records older than the
+      --                intents retention are pruned on the next write and
+      --                never listed.
+      CREATE TABLE capability_records (
+        account_id   TEXT NOT NULL,
+        app          TEXT NOT NULL,
+        device_id    TEXT NOT NULL,
+        record       TEXT NOT NULL,
+        server_mtime TEXT NOT NULL,
+        PRIMARY KEY (account_id, app, device_id)
+      );
     `,
   },
 ];

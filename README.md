@@ -213,7 +213,8 @@ curl -X POST https://vault.example.com/enroll \
   the same account. Send `{"revokeDevices":true}` to also sign out every device
   on the account, the step to take when a key has leaked.
 - `DELETE /admin/accounts/<accountId>` with `{"confirm":"<accountId>"}`
-  deletes the account and all of its data (sync rows, intents, media), signs
+  deletes the account and all of its data (sync rows, intents, capability
+  records, media), signs
   its devices out, and frees its place under the cap. It cannot be undone
   except from your own backups.
 
@@ -735,6 +736,40 @@ curl -s "http://localhost:8080/sync/dayglance/list?accountId=house-1&since=0" \
 curl -s -X DELETE "http://localhost:8080/sync/dayglance/task-1?accountId=house-1&deletedAt=1752000000000" \
   -H "Authorization: Bearer $TOKEN"
 # -> {"seq":3}
+```
+
+## Intents capability records
+
+Each app that receives intents announces, per device, which intents protocol
+features it accepts, so a sending app only uses a new intent field once every
+receiver can read it ([glance-apps/glance-intents#24](https://github.com/glance-apps/glance-intents/issues/24)).
+The `@glance-apps/intents` package builds and reads the records; the server
+stores them as opaque strings (sealed with the intents key when intents
+encryption is on) and never parses them. Both endpoints require the device
+token and are account scoped like the intents endpoints.
+
+| Method | Path | Purpose |
+|---|---|---|
+| PUT | `/capabilities/:app/:deviceId` | Store this device's record for the app, body `{ accountId, record }`; last write wins |
+| GET | `/capabilities?accountId=&app=` | `{ records: [record, ...] }`, every device's record for the app |
+
+`app` is the intents app id (`app.dayglance`, not the sync app name) and
+`deviceId` the package's random capability id. A record is at most 4096
+characters. Records not rewritten for 30 days (the intents retention) are not
+listed and are pruned on the app's next write; a client rewrites its record at
+least daily while it receives. A new device past 64 live records for one app
+gets `429` with `"quota":"capability-devices"`. A write consumes no seq and
+sends no real-time nudge.
+
+```
+curl -s -X PUT http://localhost:8080/capabilities/app.dayglance/0b7c9f6e-1d2a-4c3b-8e5f-6a7b8c9d0e1f \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"accountId":"house-1","record":"{\"v\":1,\"device_id\":\"0b7c9f6e-1d2a-4c3b-8e5f-6a7b8c9d0e1f\",\"features\":[\"create.source_entity_kind\"],\"written_at\":\"2026-12-07T12:00:00Z\"}"}'
+# -> {"serverMtime":"..."}
+
+curl -s "http://localhost:8080/capabilities?accountId=house-1&app=app.dayglance" \
+  -H "Authorization: Bearer $TOKEN"
+# -> {"records":["{\"v\":1,...}"]}
 ```
 
 ## Salt store

@@ -263,6 +263,24 @@ export interface AccountStore {
   // returned value is always the stored one, not necessarily the supplied one.
   putSaltIfAbsent(salt: string): SaltRecord & { created: boolean };
 
+  // --- Intents capability records (glance-apps/glance-intents#24) ---
+
+  // Store (last write wins) one device's opaque capability record for an app.
+  // In the same transaction, records of this (account, app) last written at or
+  // before staleBefore (an ISO timestamp) are deleted. A NEW device is refused
+  // with "limit" when the app already holds maxPerApp live records; a device
+  // that already has one can always rewrite it. Consumes no seq.
+  putCapabilityRecord(
+    app: string,
+    deviceId: string,
+    record: string,
+    opts: { staleBefore: string; maxPerApp: number },
+  ): { serverMtime: string } | "limit";
+
+  // Every record of this (account, app) written after staleBefore, as stored,
+  // ordered by device id.
+  listCapabilityRecords(app: string, staleBefore: string): string[];
+
   // Move a device's cursor forward. Upserts the (account, device) row, advancing
   // last_seen_seq to the MAX of the stored and supplied values so the cursor
   // never goes backward, and refreshing last_active. Used later for coordinated
@@ -418,8 +436,8 @@ export interface AccountAdmin {
   ): { record: AccountRecord; revokedCredentialIds: string[] } | null;
 
   // Remove the account and every account-scoped row in one transaction: sync
-  // rows, intents, device cursors, seq, salt, blob rows, upload sessions,
-  // credentials, and the registry entry, which frees its place under the cap.
+  // rows, intents, capability records, device cursors, seq, salt, blob rows,
+  // upload sessions, credentials, and the registry entry, which frees its place under the cap.
   // Blob BYTES live outside the database, so the caller deletes them after
   // the commit: blobHashes lists only hashes no other account still holds.
   // credentialIds are the account's active credentials (for closing their SSE
@@ -518,7 +536,8 @@ export interface UsageReporter {
   usageForAccount(accountId: string): AccountUsage;
 
   // Snapshots for every account that has any footprint in the data tables
-  // (sync rows, intents, blobs, upload sessions, salts, devices, seq), in
+  // (sync rows, intents, capability records, blobs, upload sessions, salts,
+  // devices, seq), in
   // deterministic accountId order. An account whose only trace is a
   // credential row has no data footprint and is visible via the credential
   // listing instead.
