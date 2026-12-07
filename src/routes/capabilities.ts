@@ -18,7 +18,7 @@ import type { ScopeResolver } from "../scope.js";
 // to parse it on every poll.
 //
 //   PUT /capabilities/:app/:deviceId   body { accountId, record }
-//       -> 200 { serverMtime } | 400 | 429 (too many devices for this app)
+//       -> 200 { serverMtime } | 400 | 429 quota exceeded (capability-devices)
 //   GET /capabilities?accountId=&app=
 //       -> 200 { records: [record, ...] }
 //
@@ -83,7 +83,17 @@ export function capabilitiesRouter(resolve: ScopeResolver): Router {
       maxPerApp: MAX_CAPABILITY_DEVICES_PER_APP,
     });
     if (result === "limit") {
-      res.status(429).json({ error: "too many devices for this app", quota: "capability-devices" });
+      // The shared quota body (see quotas.ts), so @glance-apps/sync reads it
+      // as QUOTA_EXCEEDED and does not arm its rate-limit brake on it. `used`
+      // is the cap: the refusal means the app already holds that many live
+      // records, and the count is not carried out of the transaction.
+      res.status(429).json({
+        error: "quota exceeded",
+        quota: "capability-devices",
+        limit: MAX_CAPABILITY_DEVICES_PER_APP,
+        used: MAX_CAPABILITY_DEVICES_PER_APP,
+        requested: 1,
+      });
       return;
     }
     res.status(200).json(result);

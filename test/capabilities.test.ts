@@ -165,7 +165,13 @@ test("refuses a new device past the per-app cap, but a known device can always r
     }
     const refused = await put(h, { accountId: "house-1", record: record(99) }, { device: "one-too-many" });
     assert.equal(refused.status, 429);
-    assert.equal(refused.body.quota, "capability-devices");
+    assert.deepEqual(refused.body, {
+      error: "quota exceeded",
+      quota: "capability-devices",
+      limit: 64,
+      used: 64,
+      requested: 1,
+    });
     assert.equal((await put(h, { accountId: "house-1", record: record(100) }, { device: "device-0000" })).status, 200);
     assert.equal((await put(h, { accountId: "house-1", record: record(1) }, { app: "app.lastglance" })).status, 200, "other apps are unaffected");
   } finally {
