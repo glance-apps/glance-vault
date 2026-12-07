@@ -761,6 +761,31 @@ WebDAV-file salt. Same HKDF-per-envelope scheme, salt sourced from the vault.
 WebDAV intents (for file-tier users) keep their WebDAV-file salt; the two
 transports use their own salts and own key slots.
 
+### 7.8 Capability records (protocol feature negotiation)
+
+A sender cannot add a field to an intent until every receiver accepts it:
+the intents schemas are strict, and a receiver skips an intent it cannot
+validate. `@glance-apps/intents` 1.6.0 adds negotiation
+(glance-apps/glance-intents#24): each receiving device announces the protocol
+features its package accepts, and a sender uses a feature only when every
+record written within the announce window (half the 30-day intents retention)
+lists it, falling back to today's payload otherwise.
+
+The file transports keep records in `GLANCE/capabilities/<app>/<device>.json`.
+The vault keeps them in `capability_records`, one row per (account, app,
+device), last write wins:
+
+- `PUT /capabilities/:app/:deviceId` with `{ accountId, record }`, and
+  `GET /capabilities?accountId=&app=` returning `{ records: [...] }`.
+- The record is opaque like an envelope: sealed with the vault intents key
+  when intents are encrypted. The server never parses it.
+- Not an intent action: every existing receiver would fail to parse it on
+  every poll.
+- No seq, no nudge: a record is bookkeeping, not content another device pulls.
+- Records not written for 30 days are never listed and are pruned on the app's
+  next write. 64 live records per (account, app) bound a runaway client.
+- Deleted with the account.
+
 ## 8. Media and Blob Store
 
 Backend-only (decision 8). Relevant to lifeGLANCE milestone media; lands as

@@ -15,6 +15,7 @@ import { rateLimit } from "./middleware/rate-limit.js";
 import { healthRouter } from "./routes/health.js";
 import { syncRouter } from "./routes/sync.js";
 import { intentsRouter } from "./routes/intents.js";
+import { capabilitiesRouter } from "./routes/capabilities.js";
 import { saltRouter } from "./routes/salt.js";
 import { blobsRouter } from "./routes/blobs.js";
 import { eventsRouter } from "./routes/events.js";
@@ -206,6 +207,9 @@ export function buildApp(
   // content-addressed blob store; Phase 9 adds the SSE real-time push endpoint.
   app.use("/sync", syncRouter(resolveScope, emit, quotaGate, config.allowedApps));
   app.use("/intents", intentsRouter(resolveScope, emit, quotaGate));
+  // Intents capability records (glance-apps/glance-intents#24): bookkeeping
+  // beside the intents, account scoped like them, no seq and no nudge.
+  app.use("/capabilities", capabilitiesRouter(resolveScope));
   app.use("/salt", saltRouter(resolveScope));
 
   app.use("/blobs", blobsRouter(resolveScope, maxBlobSize, quotaGate));

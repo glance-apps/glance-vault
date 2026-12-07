@@ -461,6 +461,13 @@ test("deleting an account removes all of its data, signs its devices out and fre
     const b = await provision(h.base, "phone");
     assert.equal((await writeRow(h.base, a.credential, a.accountId, "task-1")).status, 200);
     assert.equal((await writeRow(h.base, b.credential, b.accountId, "task-1")).status, 200);
+    const capability = (credential: string, accountId: string) =>
+      call(h.base, "PUT", "/capabilities/app.dayglance/device-0001", {
+        bearer: credential,
+        body: { accountId, record: "{}" },
+      });
+    assert.equal((await capability(a.credential, a.accountId)).status, 200);
+    assert.equal((await capability(a.credential, b.accountId)).status, 403, "a capability write is bound to the credential's account");
     insertBlob(h.dbPath, a.accountId, "only-a");
     insertBlob(h.dbPath, a.accountId, "shared");
     insertBlob(h.dbPath, b.accountId, "shared");
@@ -479,7 +486,7 @@ test("deleting an account removes all of its data, signs its devices out and fre
     assert.deepEqual(blobs.discarded.sort(), [`up-${a.accountId}-only-a`, `up-${a.accountId}-shared`]);
 
     for (const table of [
-      "sync_rows", "intent_events", "devices", "account_seq", "account_salts",
+      "sync_rows", "intent_events", "capability_records", "devices", "account_seq", "account_salts",
       "blobs", "blob_upload_sessions", "device_credentials", "accounts",
     ]) {
       assert.equal(
